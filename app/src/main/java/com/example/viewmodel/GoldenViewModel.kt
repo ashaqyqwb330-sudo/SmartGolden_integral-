@@ -171,11 +171,13 @@ class GoldenViewModel(application: Application) : AndroidViewModel(application) 
 
     fun toggleServer() {
         if (serverStats.value.isRunning) {
+            com.example.server.GoldenForegroundService.stopService(getApplication())
             server.stopServer()
-            showToast("تم إيقاف الخادم المحلي")
+            showToast("تم إيقاف الخادم والخدمة الخلفية")
         } else {
+            com.example.server.GoldenForegroundService.startService(getApplication())
             server.startServer(8154)
-            showToast("تم تشغيل الخادم المحلي على المنفذ 8154 ⚡")
+            showToast("تم تشغيل الخادم والخدمة الخلفية على المنفذ 8154 ⚡")
         }
     }
 
