@@ -1,0 +1,6 @@
+{
+  "name": "الرفيق الذهبي",
+  "description": "منظومة متكاملة لأرشفة واستخراج وصهر محادثات الذكاء الاصطناعي في كتب وموسوعات أكاديمية موحدة",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
