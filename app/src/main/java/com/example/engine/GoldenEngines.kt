@@ -155,6 +155,101 @@ object GoldenParserEngine {
 
         return "$numMatch $safeId $toolMatch $medMatch $safeDesc $timestamp.png"
     }
+}
+
+object GoldenExportEngine {
+
+    fun generateNativeDocxBytes(title: String, lessons: List<String>, versionTag: String = "v15"): ByteArray {
+        val bos = java.io.ByteArrayOutputStream()
+        val zos = java.util.zip.ZipOutputStream(bos)
+
+        fun addZipEntry(name: String, content: String) {
+            val entry = java.util.zip.ZipEntry(name)
+            zos.putNextEntry(entry)
+            zos.write(content.toByteArray(Charsets.UTF_8))
+            zos.closeEntry()
+        }
+
+        // 1. [Content_Types].xml
+        addZipEntry(
+            "[Content_Types].xml",
+            """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+    <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+    <Default Extension="xml" ContentType="application/xml"/>
+    <Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
+</Types>"""
+        )
+
+        // 2. _rels/.rels
+        addZipEntry(
+            "_rels/.rels",
+            """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+    <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>
+</Relationships>"""
+        )
+
+        // 3. word/document.xml with RTL Arabic text support
+        val docXml = StringBuilder()
+        docXml.append("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+<w:body>
+    <w:p>
+        <w:pPr><w:jc w:val="center"/><w:bidi/></w:pPr>
+        <w:r><w:rPr><w:b/><w:sz w:val="48"/><w:color w:val="B45309"/><w:rtl/></w:rPr><w:t>🏛️ $title</w:t></w:r>
+    </w:p>
+    <w:p>
+        <w:pPr><w:jc w:val="center"/><w:bidi/></w:pPr>
+        <w:r><w:rPr><w:i/><w:sz w:val="24"/><w:rtl/></w:rPr><w:t>المنظومة الذهبية للكتب والموسوعات الأكاديمية ($versionTag)</w:t></w:r>
+    </w:p>
+    <w:p><w:pPr><w:bidi/></w:pPr><w:r><w:t> </w:t></w:r></w:p>
+""")
+
+        lessons.forEachIndexed { index, lesson ->
+            val cleanText = lesson
+                .replace("<[^>]*>".toRegex(), " ")
+                .replace("&nbsp;", " ")
+                .replace("&amp;", "&")
+                .replace("&lt;", "<")
+                .replace("&gt;", ">")
+                .trim()
+
+            docXml.append("""
+    <w:p>
+        <w:pPr><w:bidi/></w:pPr>
+        <w:r><w:rPr><w:b/><w:sz w:val="32"/><w:color w:val="0F172A"/><w:rtl/></w:rPr><w:t>📖 القسم ${index + 1}</w:t></w:r>
+    </w:p>
+""")
+            cleanText.split("\n").forEach { line ->
+                val trimmed = line.trim()
+                if (trimmed.isNotEmpty()) {
+                    docXml.append("""
+    <w:p>
+        <w:pPr><w:bidi/></w:pPr>
+        <w:r><w:rPr><w:sz w:val="24"/><w:rtl/></w:rPr><w:t>${escapeXml(trimmed)}</w:t></w:r>
+    </w:p>
+""")
+                }
+            }
+        }
+
+        docXml.append("</w:body></w:document>")
+        addZipEntry("word/document.xml", docXml.toString())
+
+        zos.finish()
+        zos.flush()
+        return bos.toByteArray()
+    }
+
+    private fun escapeXml(input: String): String {
+        return input
+            .replace("&", "&amp;")
+            .replace("<", "&lt;")
+            .replace(">", "&gt;")
+            .replace("\"", "&quot;")
+            .replace("'", "&apos;")
+    }
 
     fun assembleAcademicBook(title: String, lessons: List<String>, versionTag: String = "v15"): String {
         val tocBuilder = StringBuilder()

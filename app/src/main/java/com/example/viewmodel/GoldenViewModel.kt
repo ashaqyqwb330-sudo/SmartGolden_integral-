@@ -8,6 +8,7 @@ import android.widget.Toast
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.GoldenDatabase
+import com.example.engine.GoldenExportEngine
 import com.example.engine.GoldenParserEngine
 import com.example.engine.GoldenSanitizer
 import com.example.model.ChatMessageEntity
@@ -309,7 +310,7 @@ class GoldenViewModel(application: Application) : AndroidViewModel(application) 
     fun mergeUnitBooks(title: String, lessons: List<String>) {
         viewModelScope.launch(Dispatchers.IO) {
             _isMerging.value = true
-            val html = GoldenParserEngine.assembleAcademicBook(title, lessons, "v15")
+            val html = GoldenExportEngine.assembleAcademicBook(title, lessons, "v15")
             val bookEntity = MergedBookEntity(
                 id = "BOOK_${UUID.randomUUID().toString().take(8)}",
                 title = title,
@@ -335,7 +336,7 @@ class GoldenViewModel(application: Application) : AndroidViewModel(application) 
                 "<h3>الفصل 2: التشريح السريري المتقدم</h3><p>شرح تشريح الأعضاء الحيوية والأوعية الدموية مع جداول المقارنة ونماذج الحالات السريرية.</p>",
                 "<h3>الفصل 3: علم وظائف الأعضاء التطبيقي</h3><p>الفيزيولوجيا الطبية مع دراسة التأثيرات الدوائية والمسارات الحيوية المعقدة.</p>"
             )
-            val html = GoldenParserEngine.assembleAcademicBook("موسوعة الأرشيف الأكاديمي الموحد", lessons, "v15_Archive")
+            val html = GoldenExportEngine.assembleAcademicBook("موسوعة الأرشيف الأكاديمي الموحد", lessons, "v15_Archive")
             val bookEntity = MergedBookEntity(
                 id = "ARCHIVE_${UUID.randomUUID().toString().take(8)}",
                 title = "موسوعة الأرشيف الأكاديمي الموحد",
@@ -378,7 +379,16 @@ class GoldenViewModel(application: Application) : AndroidViewModel(application) 
                             "</body></html>"
                 }
                 "DOCX" -> {
-                    "=== مستند أكاديمي مصهور (DOCX Format) ===\nالعنوان: الأرشيف الطبي والأكاديمي الموحد\nعدد المحادثات: ${sessions.size}\nالهوامش: A4 القياسية 2.5cm\n\n" +
+                    val lessonTexts = sessions.map { "${it.title}\nالنموذج: ${it.modelType}\nعدد الرسائل: ${it.messageCount}" }
+                    val docxBytes = GoldenExportEngine.generateNativeDocxBytes("الأرشيف الذهبي الموحد", lessonTexts, "v15_Final")
+                    val docxFile = File(getStorageRoot(), "الأرشيف_الذهبي_${System.currentTimeMillis()}.docx")
+                    try {
+                        docxFile.writeBytes(docxBytes)
+                        refreshStorageItems()
+                    } catch (e: Exception) {
+                        e.printStackTrace()
+                    }
+                    "تم توليد وتصدير ملف Word (.docx) أكاديمي أصلي بنجاح وحفظه في مجلد التخزين:\n${docxFile.name}\n\nالمحتوى المصدّر:\n" +
                             sessions.joinToString("\n---\n") { "• ${it.title} (${it.modelType})" }
                 }
                 "MD" -> {
