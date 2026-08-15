@@ -142,7 +142,7 @@ fun GoldenBottomNavBar(
             val isSelected = selectedTab == tab
             val icon: ImageVector = when (tab) {
                 GoldenNavTab.CHAT_EXPLORER -> Icons.Default.Chat
-                GoldenNavTab.EXTRACTION_ENGINE -> Icons.Default.Engineering
+                GoldenNavTab.AUTOMATION_HUB -> Icons.Default.Engineering
                 GoldenNavTab.VISUAL_INTELLIGENCE -> Icons.Default.Image
                 GoldenNavTab.FOUNDRY_MERGER -> Icons.Default.AutoStories
                 GoldenNavTab.PUBLISHING_EXPORT -> Icons.Default.Share

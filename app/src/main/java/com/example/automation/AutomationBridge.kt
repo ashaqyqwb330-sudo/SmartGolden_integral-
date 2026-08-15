@@ -1,8 +1,8 @@
 package com.example.automation
 
 import android.webkit.JavascriptInterface
-import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.asSharedFlow
+import com.example.model.VisualDescriptionEntity
+import org.json.JSONArray
 import org.json.JSONObject
 
 data class AutomationLogEvent(
@@ -20,7 +20,9 @@ data class GeneratedImageEvent(
 class AutomationBridge(
     private val onLogReceived: (AutomationLogEvent) -> Unit,
     private val onImageReceived: (GeneratedImageEvent) -> Unit,
-    private val onStatusUpdate: (String) -> Unit
+    private val onStatusUpdate: (String) -> Unit,
+    private val onSessionImport: (String) -> Unit,
+    private val pendingPromptsProvider: () -> List<VisualDescriptionEntity>
 ) {
 
     @JavascriptInterface
@@ -36,6 +38,32 @@ class AutomationBridge(
     @JavascriptInterface
     fun saveGeneratedImage(fileName: String, folderPath: String, base64Data: String) {
         onImageReceived(GeneratedImageEvent(fileName, folderPath, base64Data))
+    }
+
+    @JavascriptInterface
+    fun importSessionJson(jsonContent: String) {
+        onSessionImport(jsonContent)
+    }
+
+    @JavascriptInterface
+    fun getPendingPromptsJson(): String {
+        val list = pendingPromptsProvider()
+        val arr = JSONArray()
+        for (item in list) {
+            val obj = JSONObject().apply {
+                put("id", item.id)
+                put("unitNumber", item.unitNumber)
+                put("componentType", item.componentType)
+                put("number", item.number)
+                put("medium", item.medium)
+                put("tool", item.tool)
+                put("descArabic", item.descArabic)
+                put("promptEnglish", item.promptEnglish)
+                put("sourceFile", item.sourceFile)
+            }
+            arr.put(obj)
+        }
+        return arr.toString()
     }
 
     @JavascriptInterface

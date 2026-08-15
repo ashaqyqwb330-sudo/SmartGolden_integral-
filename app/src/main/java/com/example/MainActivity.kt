@@ -110,6 +110,7 @@ fun GoldenPlatformApp(viewModel: GoldenViewModel) {
                         onSaveGeneratedImage = { fileName, folder, base64 ->
                             viewModel.saveBase64Image(fileName, folder, base64)
                         },
+                        onImportSessionJson = { viewModel.importRawJson(it) },
                         onShowStatus = { viewModel.showToast(it) }
                     )
                 }

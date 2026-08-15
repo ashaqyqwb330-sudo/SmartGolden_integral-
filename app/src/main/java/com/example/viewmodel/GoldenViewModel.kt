@@ -32,13 +32,13 @@ import org.json.JSONObject
 import java.io.File
 import java.util.UUID
 
-enum class GoldenNavTab {
-    CHAT_EXPLORER,
-    AUTOMATION_HUB,
-    VISUAL_INTELLIGENCE,
-    FOUNDRY_MERGER,
-    PUBLISHING_EXPORT,
-    STORAGE_SERVER
+enum class GoldenNavTab(val titleAr: String) {
+    CHAT_EXPLORER("المحادثات"),
+    AUTOMATION_HUB("السكربت 🔛"),
+    VISUAL_INTELLIGENCE("الأوصاف"),
+    FOUNDRY_MERGER("المصنع"),
+    PUBLISHING_EXPORT("النشر"),
+    STORAGE_SERVER("التخزين")
 }
 
 class GoldenViewModel(application: Application) : AndroidViewModel(application) {

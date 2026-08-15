@@ -4,10 +4,14 @@ import android.annotation.SuppressLint
 import android.graphics.Bitmap
 import android.webkit.CookieManager
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,16 +22,27 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Computer
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.FlashOn
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.SmartToy
+import androidx.compose.material.icons.filled.Send
+import androidx.compose.material.icons.filled.Smartphone
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -38,25 +53,32 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.example.automation.AutomationBridge
 import com.example.automation.AutomationLogEvent
+import com.example.automation.GoldenUserScript
 import com.example.model.VisualDescriptionEntity
 import com.example.ui.theme.GoldenAccentOrange
 import com.example.ui.theme.GoldenBlueInfo
@@ -71,17 +93,20 @@ import com.example.ui.theme.GoldenNavySurfaceVariant
 fun SmartAutomationScreen(
     visualDescriptions: List<VisualDescriptionEntity>,
     onSaveGeneratedImage: (String, String, String) -> Unit,
+    onImportSessionJson: (String) -> Unit = {},
     onShowStatus: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var selectedTargetEngine by remember { mutableStateOf("GEMINI") } // GEMINI or DEEPSEEK
+    val focusManager = LocalFocusManager.current
+    var isUserscriptEnabled by remember { mutableStateOf(true) }
+    var isDesktopMode by remember { mutableStateOf(false) }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
-    var currentUrl by remember {
-        mutableStateOf("https://gemini.google.com")
-    }
-    var isAutomating by remember { mutableStateOf(false) }
-    var logs by remember { mutableStateOf(listOf<AutomationLogEvent>()) }
-    var automationStatus by remember { mutableStateOf("الرفيق الذكي جاهز للأتمتة") }
+    var urlInput by remember { mutableStateOf("https://chat.deepseek.com/share/cgiclekay9952o1j1h") }
+    var currentUrl by remember { mutableStateOf("https://chat.deepseek.com/share/cgiclekay9952o1j1h") }
+    var pageProgress by remember { mutableFloatStateOf(0f) }
+    var isPageLoading by remember { mutableStateOf(false) }
+    var automationStatus by remember { mutableStateOf("الرفيق الذهبي 🔛 مشغل كسكربت مدمج") }
+    var lastLogMessage by remember { mutableStateOf("جاهز لمزامنة الأوصاف والرسائل والصور") }
 
     val pendingPrompts = remember(visualDescriptions) {
         visualDescriptions.filter { it.status == "pending" }
@@ -90,16 +115,19 @@ fun SmartAutomationScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        // Automation Banner
+        // --- 1. Top Control Bar: Userscript Switch + Mode ---
         Card(
             colors = CardDefaults.cardColors(containerColor = GoldenNavyDark),
             shape = RoundedCornerShape(14.dp),
-            modifier = Modifier.fillMaxWidth().testTag("automation_hub_header")
+            modifier = Modifier.fillMaxWidth().testTag("automation_userscript_header")
         ) {
-            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                modifier = Modifier.padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -107,136 +135,300 @@ fun SmartAutomationScreen(
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = GoldenGold)
+                        Icon(
+                            imageVector = Icons.Default.AutoAwesome,
+                            contentDescription = null,
+                            tint = GoldenGold,
+                            modifier = Modifier.size(20.dp)
+                        )
                         Text(
-                            text = "محطة الأتمتة المدمجة (Native Smart Companion)",
+                            text = "محرك سكربت الرفيق الذهبي",
                             style = MaterialTheme.typography.titleSmall.copy(
                                 fontWeight = FontWeight.Bold,
                                 color = Color.White
                             )
                         )
                     }
-                    Surface(
-                        color = if (isAutomating) GoldenGreenSuccess else GoldenAccentOrange,
-                        shape = RoundedCornerShape(12.dp)
+
+                    // Toggle Userscript ON / OFF (Tampermonkey Equivalent)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Text(
-                            text = if (isAutomating) "⚡ جاري التنفيذ" else "🟢 خامل",
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                        Surface(
+                            color = if (isUserscriptEnabled) GoldenGreenSuccess else Color(0xFF64748B),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Text(
+                                text = if (isUserscriptEnabled) "🔛 مشغل" else "📴 معطل",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                            )
+                        }
+
+                        Switch(
+                            checked = isUserscriptEnabled,
+                            onCheckedChange = {
+                                isUserscriptEnabled = it
+                                if (it) {
+                                    injectScriptIntoWeb(webViewRef)
+                                    onShowStatus("تم تفعيل سكربت الرفيق الذهبي 🔛")
+                                } else {
+                                    onShowStatus("تم تعطيل السكربت مؤقتاً")
+                                }
+                            },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = GoldenGold,
+                                checkedTrackColor = GoldenNavySurfaceVariant,
+                                uncheckedThumbColor = Color.Gray,
+                                uncheckedTrackColor = Color.DarkGray
+                            ),
+                            modifier = Modifier.size(width = 44.dp, height = 24.dp)
                         )
                     }
                 }
 
-                Text(
-                    text = "تشغيل سكريبتات الأتمتة v12.0 و v3.5 مباشرة من التطبيق لتوليد الأوصاف البصرية وسحب وتسمية الصور تلقائياً.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Color(0xFFCBD5E1)
-                )
-
-                // Select Engine Tabs
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                // Preset Bookmarks
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
                     FilterChip(
-                        selected = selectedTargetEngine == "GEMINI",
+                        selected = currentUrl.contains("cgiclekay9952o1j1h"),
                         onClick = {
-                            selectedTargetEngine = "GEMINI"
-                            currentUrl = "https://gemini.google.com"
+                            urlInput = "https://chat.deepseek.com/share/cgiclekay9952o1j1h"
+                            currentUrl = urlInput
                             webViewRef?.loadUrl(currentUrl)
                         },
-                        label = { Text("Google Gemini") },
+                        label = { Text("🌟 الرابط المشترك", fontSize = 11.sp) },
                         colors = FilterChipDefaults.filterChipColors(
                             selectedContainerColor = GoldenNavyPrimary,
-                            selectedLabelColor = GoldenGold
+                            selectedLabelColor = GoldenGold,
+                            containerColor = GoldenNavySurfaceVariant,
+                            labelColor = Color.LightGray
                         )
                     )
+
                     FilterChip(
-                        selected = selectedTargetEngine == "DEEPSEEK",
+                        selected = currentUrl == "https://chat.deepseek.com",
                         onClick = {
-                            selectedTargetEngine = "DEEPSEEK"
-                            currentUrl = "https://chat.deepseek.com"
+                            urlInput = "https://chat.deepseek.com"
+                            currentUrl = urlInput
                             webViewRef?.loadUrl(currentUrl)
                         },
-                        label = { Text("DeepSeek Chat") },
+                        label = { Text("DeepSeek Chat", fontSize = 11.sp) },
                         colors = FilterChipDefaults.filterChipColors(
                             selectedContainerColor = GoldenNavyPrimary,
-                            selectedLabelColor = GoldenGold
+                            selectedLabelColor = GoldenGold,
+                            containerColor = GoldenNavySurfaceVariant,
+                            labelColor = Color.LightGray
+                        )
+                    )
+
+                    FilterChip(
+                        selected = currentUrl.contains("gemini.google.com"),
+                        onClick = {
+                            urlInput = "https://gemini.google.com"
+                            currentUrl = urlInput
+                            webViewRef?.loadUrl(currentUrl)
+                        },
+                        label = { Text("Google Gemini", fontSize = 11.sp) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = GoldenNavyPrimary,
+                            selectedLabelColor = GoldenGold,
+                            containerColor = GoldenNavySurfaceVariant,
+                            labelColor = Color.LightGray
+                        )
+                    )
+
+                    FilterChip(
+                        selected = currentUrl.contains("chatgpt.com"),
+                        onClick = {
+                            urlInput = "https://chatgpt.com"
+                            currentUrl = urlInput
+                            webViewRef?.loadUrl(currentUrl)
+                        },
+                        label = { Text("ChatGPT", fontSize = 11.sp) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = GoldenNavyPrimary,
+                            selectedLabelColor = GoldenGold,
+                            containerColor = GoldenNavySurfaceVariant,
+                            labelColor = Color.LightGray
                         )
                     )
                 }
             }
         }
 
-        // Action & Controller Bar
+        // --- 2. Interactive Navigation & Address Bar ---
         Card(
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
             shape = RoundedCornerShape(12.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(10.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "📋 الأوامر قيد الانتظار: ${pendingPrompts.size} أمر",
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = automationStatus,
-                        fontSize = 11.sp,
-                        color = GoldenBlueInfo
-                    )
-                }
-
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Button(
+            Column(modifier = Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    IconButton(
                         onClick = {
-                            isAutomating = !isAutomating
-                            if (isAutomating) {
-                                automationStatus = "جاري حقن أوامر التوليد البصري..."
-                                injectAutomationScript(webViewRef, pendingPrompts)
-                            } else {
-                                automationStatus = "تم إيقاف الأتمتة مؤقتاً"
-                            }
+                            if (webViewRef?.canGoBack() == true) webViewRef?.goBack()
                         },
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = if (isAutomating) Color(0xFFEF4444) else GoldenNavyPrimary
-                        ),
-                        shape = RoundedCornerShape(8.dp)
+                        modifier = Modifier.size(36.dp)
                     ) {
                         Icon(
-                            imageVector = if (isAutomating) Icons.Default.Stop else Icons.Default.PlayArrow,
-                            contentDescription = null,
-                            tint = GoldenGold,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Text(
-                            text = if (isAutomating) " إيقاف" else " تشغيل الأتمتة",
-                            color = GoldenGold,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 11.sp
+                            Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "الرجوع للخلف",
+                            tint = MaterialTheme.colorScheme.onSurface
                         )
                     }
 
                     IconButton(
-                        onClick = { webViewRef?.reload() }
+                        onClick = {
+                            if (webViewRef?.canGoForward() == true) webViewRef?.goForward()
+                        },
+                        modifier = Modifier.size(36.dp)
                     ) {
-                        Icon(Icons.Default.Refresh, contentDescription = "تحديث", tint = GoldenGold)
+                        Icon(
+                            Icons.AutoMirrored.Filled.ArrowForward,
+                            contentDescription = "للأمام",
+                            tint = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+
+                    IconButton(
+                        onClick = {
+                            webViewRef?.reload()
+                        },
+                        modifier = Modifier.size(36.dp)
+                    ) {
+                        Icon(
+                            Icons.Default.Refresh,
+                            contentDescription = "تحديث الصفحة",
+                            tint = GoldenGold
+                        )
+                    }
+
+                    // Desktop / Mobile View Mode Toggle
+                    IconButton(
+                        onClick = {
+                            isDesktopMode = !isDesktopMode
+                            webViewRef?.let { wv ->
+                                wv.settings.userAgentString = if (isDesktopMode) {
+                                    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+                                } else {
+                                    "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
+                                }
+                                wv.reload()
+                            }
+                            onShowStatus(if (isDesktopMode) "تم التبديل لوضع الكمبيوتر 💻" else "تم التبديل لوضع الهاتف 📱")
+                        },
+                        modifier = Modifier.size(36.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (isDesktopMode) Icons.Default.Computer else Icons.Default.Smartphone,
+                            contentDescription = "تبديل وضع العرض",
+                            tint = if (isDesktopMode) GoldenAccentOrange else MaterialTheme.colorScheme.primary
+                        )
+                    }
+
+                    // Address Input
+                    OutlinedTextField(
+                        value = urlInput,
+                        onValueChange = { urlInput = it },
+                        modifier = Modifier.weight(1f).height(46.dp),
+                        singleLine = true,
+                        placeholder = { Text("أدخل رابط المحادثة أو الموقع...", fontSize = 11.sp) },
+                        textStyle = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                        shape = RoundedCornerShape(8.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = GoldenGold,
+                            unfocusedBorderColor = Color.Gray.copy(alpha = 0.5f)
+                        ),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
+                        keyboardActions = KeyboardActions(onGo = {
+                            focusManager.clearFocus()
+                            var target = urlInput.trim()
+                            if (!target.startsWith("http://") && !target.startsWith("https://")) {
+                                target = "https://$target"
+                            }
+                            currentUrl = target
+                            webViewRef?.loadUrl(currentUrl)
+                        }),
+                        trailingIcon = {
+                            IconButton(
+                                onClick = {
+                                    focusManager.clearFocus()
+                                    var target = urlInput.trim()
+                                    if (!target.startsWith("http://") && !target.startsWith("https://")) {
+                                        target = "https://$target"
+                                    }
+                                    currentUrl = target
+                                    webViewRef?.loadUrl(currentUrl)
+                                }
+                            ) {
+                                Icon(Icons.Default.Send, contentDescription = "انتقال", tint = GoldenGold)
+                            }
+                        }
+                    )
+                }
+
+                // Quick Action Bar directly under address bar
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "⚡ $automationStatus",
+                        fontSize = 10.sp,
+                        color = GoldenBlueInfo,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.weight(1f)
+                    )
+
+                    Button(
+                        onClick = {
+                            injectScriptIntoWeb(webViewRef)
+                            onShowStatus("تمت إعادة حقن سكربت الرفيق الذهبي 🔛")
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = GoldenNavyPrimary),
+                        shape = RoundedCornerShape(8.dp),
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                        modifier = Modifier.height(30.dp)
+                    ) {
+                        Icon(
+                            Icons.Default.FlashOn,
+                            contentDescription = null,
+                            tint = GoldenGold,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("إعادة حقن السكربت", fontSize = 10.sp, color = GoldenGold, fontWeight = FontWeight.Bold)
                     }
                 }
             }
         }
 
-        // Embedded Automation WebView
+        // Loading Progress Indicator
+        AnimatedVisibility(visible = isPageLoading) {
+            LinearProgressIndicator(
+                progress = { pageProgress },
+                modifier = Modifier.fillMaxWidth().height(3.dp),
+                color = GoldenGold,
+                trackColor = GoldenNavyDark
+            )
+        }
+
+        // --- 3. Enhanced Web View with Injected Companion Userscript ---
         Card(
             modifier = Modifier
                 .weight(1f)
@@ -247,46 +439,90 @@ fun SmartAutomationScreen(
                 factory = { context ->
                     WebView(context).apply {
                         webViewRef = this
-                        settings.javaScriptEnabled = true
-                        settings.domStorageEnabled = true
-                        settings.databaseEnabled = true
-                        settings.setSupportZoom(true)
-                        settings.builtInZoomControls = true
-                        settings.displayZoomControls = false
-                        settings.userAgentString = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+                        settings.apply {
+                            javaScriptEnabled = true
+                            domStorageEnabled = true
+                            databaseEnabled = true
+                            allowFileAccess = true
+                            allowContentAccess = true
+                            loadWithOverviewMode = true
+                            useWideViewPort = true
+                            setSupportZoom(true)
+                            builtInZoomControls = true
+                            displayZoomControls = false
+                            mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+                            userAgentString = if (isDesktopMode) {
+                                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+                            } else {
+                                "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
+                            }
+                        }
 
-                        CookieManager.getInstance().setAcceptCookie(true)
-                        CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+                        val webViewInstance = this
+                        CookieManager.getInstance().apply {
+                            setAcceptCookie(true)
+                            setAcceptThirdPartyCookies(webViewInstance, true)
+                        }
 
                         val bridge = AutomationBridge(
                             onLogReceived = { logEvent ->
-                                logs = listOf(logEvent) + logs.take(20)
+                                lastLogMessage = logEvent.message
                             },
                             onImageReceived = { imgEvent ->
                                 onSaveGeneratedImage(imgEvent.fileName, imgEvent.folderPath, imgEvent.base64Data)
-                                onShowStatus("تم استلام وحفظ صورة: ${imgEvent.fileName}")
+                                onShowStatus("تم حفظ الصورة في الأرشيف: ${imgEvent.fileName}")
                             },
                             onStatusUpdate = { status ->
                                 automationStatus = status
-                            }
+                            },
+                            onSessionImport = { sessionJson ->
+                                onImportSessionJson(sessionJson)
+                                onShowStatus("تم استيراد المحادثة بنجاح إلى المنظومة 🚀")
+                            },
+                            pendingPromptsProvider = { pendingPrompts }
                         )
 
                         addJavascriptInterface(bridge, "GoldenAndroidBridge")
 
                         webViewClient = object : WebViewClient() {
+                            override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+                                super.onPageStarted(view, url, favicon)
+                                isPageLoading = true
+                                if (url != null && url != urlInput) {
+                                    urlInput = url
+                                    currentUrl = url
+                                }
+                            }
+
                             override fun onPageFinished(view: WebView?, url: String?) {
                                 super.onPageFinished(view, url)
-                                // Inject Core Listener
-                                view?.evaluateJavascript(
-                                    """
-                                    console.log('Golden Native Bridge Initialized');
-                                    window.AndroidAutomationActive = true;
-                                    """.trimIndent(), null
-                                )
+                                isPageLoading = false
+                                if (isUserscriptEnabled) {
+                                    injectScriptIntoWeb(view)
+                                }
+                            }
+
+                            override fun onReceivedError(
+                                view: WebView?,
+                                request: WebResourceRequest?,
+                                error: WebResourceError?
+                            ) {
+                                super.onReceivedError(view, request, error)
+                                if (request?.isForMainFrame == true) {
+                                    automationStatus = "تنبيه شبكة: ${error?.description ?: "خطأ في التحميل"}"
+                                }
                             }
                         }
 
-                        webChromeClient = WebChromeClient()
+                        webChromeClient = object : WebChromeClient() {
+                            override fun onProgressChanged(view: WebView?, newProgress: Int) {
+                                pageProgress = newProgress / 100f
+                                if (newProgress == 100) {
+                                    isPageLoading = false
+                                }
+                            }
+                        }
+
                         loadUrl(currentUrl)
                     }
                 },
@@ -296,58 +532,8 @@ fun SmartAutomationScreen(
     }
 }
 
-private fun injectAutomationScript(webView: WebView?, prompts: List<VisualDescriptionEntity>) {
-    if (webView == null || prompts.isEmpty()) return
-
-    val firstPrompt = prompts.first()
-    val fullCommand = """
-        [ID:${firstPrompt.id}]
-        📋 رقم الوسيط: ${firstPrompt.number}
-        🖼️ الوسيط البصري: ${firstPrompt.medium}
-        📐 الوسيلة: ${firstPrompt.tool}
-        📝 الوصف العربي:
-        ${firstPrompt.descArabic}
-        🌐 الأمر الإنجليزي:
-        ${firstPrompt.promptEnglish}
-        📁 الملف المصدر: ${firstPrompt.sourceFile}
-    """.trimIndent().replace("\n", "\\n").replace("'", "\\'")
-
-    val script = """
-        (function() {
-            try {
-                if (window.GoldenAndroidBridge) {
-                    window.GoldenAndroidBridge.postStatus('جاري إرسال الأمر: ${firstPrompt.id}');
-                }
-                const editor = document.querySelector('div.ql-editor[aria-label*="Gemini"]') || 
-                               document.querySelector('textarea[placeholder*="DeepSeek"]');
-                if (editor) {
-                    if (editor.tagName === 'TEXTAREA') {
-                        editor.value = '$fullCommand';
-                        editor.dispatchEvent(new Event('input', { bubbles: true }));
-                    } else {
-                        editor.textContent = '$fullCommand';
-                        editor.dispatchEvent(new Event('input', { bubbles: true }));
-                    }
-                    setTimeout(() => {
-                        const sendBtn = document.querySelector('button[aria-label*="إرسال"]') || 
-                                        document.querySelector('div.ds-button--primary');
-                        if (sendBtn) sendBtn.click();
-                        if (window.GoldenAndroidBridge) {
-                            window.GoldenAndroidBridge.postLog('تم إرسال أمر التوليد بنجاح', 'success');
-                        }
-                    }, 800);
-                } else {
-                    if (window.GoldenAndroidBridge) {
-                        window.GoldenAndroidBridge.postLog('لم يتم العثور على حقل الإدخال. تأكد من تسجيل الدخول', 'warning');
-                    }
-                }
-            } catch(e) {
-                if (window.GoldenAndroidBridge) {
-                    window.GoldenAndroidBridge.postLog('خطأ أتمتة: ' + e.message, 'error');
-                }
-            }
-        })();
-    """.trimIndent()
-
-    webView.evaluateJavascript(script, null)
+private fun injectScriptIntoWeb(webView: WebView?) {
+    if (webView == null) return
+    val jsCode = GoldenUserScript.getFullUserscriptJs(8154)
+    webView.evaluateJavascript(jsCode, null)
 }
